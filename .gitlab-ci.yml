@@ -1,0 +1,78 @@
+stages:
+  - init
+  - validate
+  - plan
+  - deploy
+  - cleanup
+
+variables:
+  ERROR_LOG: "terraform-errors.txt"
+  TF_ROOT: "infrastructures"
+
+image: alpine:latest
+
+before_script:
+  - apk add --no-cache bash curl unzip git
+  - curl -Lo terraform.zip https://releases.hashicorp.com/terraform/1.6.4/terraform_1.6.4_linux_amd64.zip
+  - unzip terraform.zip
+  - mv terraform /usr/local/bin/
+  - terraform version
+  - git --version
+
+init:
+  stage: init
+  script:
+    - cd $TF_ROOT
+    - echo "[1/4] Initialisation de Terraform..."
+    - terraform init 2>> $ERROR_LOG || (echo "Erreur lors de l'initialisation. Voir $ERROR_LOG" && cat $ERROR_LOG && exit 1)
+    - echo "Initialisation réussie"
+  artifacts:
+    paths:
+      - $TF_ROOT/.terraform
+      - $TF_ROOT/.terraform.lock.hcl
+      - $TF_ROOT/terraform.tfstate
+
+validate:
+  stage: validate
+  dependencies:
+    - init
+  script:
+    - cd $TF_ROOT
+    - echo "[2/4] Validation de la configuration Terraform..."
+    - terraform validate 2>> $ERROR_LOG || (echo "Erreur lors de la validation. Voir $ERROR_LOG" && cat $ERROR_LOG && exit 1)
+    - echo "Validation réussie"
+
+plan:
+  stage: plan
+  dependencies:
+    - init
+  script:
+    - cd $TF_ROOT
+    - echo "[3/4] Création du plan Terraform..."
+    - terraform plan -out=tfplan 2>> $ERROR_LOG || (echo "Erreur lors de la création du plan. Voir $ERROR_LOG" && cat $ERROR_LOG && exit 1)
+    - echo "Plan créé avec succès"
+  artifacts:
+    paths:
+      - $TF_ROOT/tfplan
+
+apply:
+  stage: deploy
+  dependencies:
+    - init
+    - plan
+  script:
+    - cd $TF_ROOT
+    - echo "[4/4] Application du plan Terraform..."
+    - terraform apply -auto-approve tfplan 2>> $ERROR_LOG || (echo "Erreur lors de l'application. Voir $ERROR_LOG" && cat $ERROR_LOG && exit 1)
+    - echo "Déploiement terminé avec succès"
+  
+destroy:
+  stage: cleanup
+  dependencies:
+    - init
+  when: manual
+  script:
+    - cd $TF_ROOT
+    - echo "Destruction des ressources Terraform..."
+    - terraform destroy -auto-approve 2>> $ERROR_LOG || (echo "Erreur lors de la destruction. Voir $ERROR_LOG" && cat $ERROR_LOG && exit 1)
+    - echo "Toutes les ressources ont été supprimées"
